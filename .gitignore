@@ -1,0 +1,20 @@
+# General
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+
+# Node
+node_modules/
+dist/
+
+# Android / Gradle
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+*.keystore
+*.jks
