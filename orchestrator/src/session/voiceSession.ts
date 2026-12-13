@@ -8,6 +8,7 @@ import type { SttProvider, SttStream } from "../speech/stt/types.js";
 import type { TtsProvider, TtsStream } from "../speech/tts/types.js";
 import { PermissionLevel, type ConfirmationDecision, type ConfirmationRequest } from "../tools/types.js";
 import type { AssistantState, ClientMessage, ServerMessage } from "./protocol.js";
+import { parseYesNo } from "./yesNo.js";
 
 export interface VoiceSessionDeps {
   store: Store;
@@ -61,8 +62,7 @@ export class VoiceSession {
       case "audio_end":
         return this.stopListening();
       case "text":
-        await this.interrupt();
-        return this.startTurn(msg.text);
+        return this.handleUtterance(msg.text);
       case "interrupt":
         return this.interrupt();
       case "confirm_response":
@@ -101,8 +101,9 @@ export class VoiceSession {
 
   private async startListening(sampleRate: number) {
     this.requireConversation();
-    // Barge-in: si estaba hablando o pensando, se calla y escucha.
-    await this.interrupt();
+    // Barge-in: si estaba hablando o pensando, se calla y escucha. Si espera una
+    // confirmación, no se cancela: lo que diga puede ser la respuesta.
+    if (this.pending.size === 0) await this.interrupt();
     this.stt?.abort();
     this.stt = await this.deps.stt.open(
       { sampleRate, language: this.deps.sttLanguage },
@@ -122,9 +123,37 @@ export class VoiceSession {
     const text = await stt.finish();
     this.deps.sendJson({ type: "transcript", text, final: true });
     if (!text.trim()) {
-      this.setState("idle");
+      this.setState(this.turn ? "thinking" : "idle");
       return;
     }
+    await this.handleUtterance(text);
+  }
+
+  /**
+   * Lo que dijo o escribió el usuario. Con una confirmación pendiente, "sí"/"no"
+   * la resuelven (salvo biometría, que exige huella o cara); cualquier otra cosa
+   * la niega y abre un turno nuevo con la instrucción nueva.
+   */
+  private async handleUtterance(text: string) {
+    const pending = [...this.pending.values()][0];
+    if (pending) {
+      const answer = parseYesNo(text);
+      if (answer === "yes" && pending.level === PermissionLevel.Confirm) {
+        this.setState("thinking");
+        return pending.resolve({ approved: true, biometricVerified: false });
+      }
+      if (answer === "yes") {
+        // Biometría: el "sí" hablado no basta; la app muestra el lector de huella.
+        this.turn?.tts?.speak("Confírmalo con tu huella o tu cara.");
+        this.setState("thinking");
+        return;
+      }
+      if (answer === "no") {
+        this.setState("thinking");
+        return pending.resolve({ approved: false, biometricVerified: false });
+      }
+    }
+    await this.interrupt();
     await this.startTurn(text);
   }
 

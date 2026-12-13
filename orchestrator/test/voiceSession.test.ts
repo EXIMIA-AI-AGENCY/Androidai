@@ -32,6 +32,7 @@ class FakeTts implements TtsProvider {
 }
 
 const payTool = vi.fn(async () => ({ content: "pago hecho" }));
+const sendTool = vi.fn(async () => ({ content: "mensaje enviado" }));
 
 function setup(steps: Step[], store = new MemoryStore()) {
   const streamer = new ScriptedStreamer(steps);
@@ -47,6 +48,16 @@ function setup(steps: Step[], store = new MemoryStore()) {
         resultTrust: "trusted",
         describeAction: (i: { monto: number }) => `Pagar ${i.monto} dólares`,
         execute: payTool,
+      },
+      {
+        name: "mandar",
+        description: "manda un mensaje",
+        input: z.object({ texto: z.string() }),
+        inputJsonSchema: { type: "object", properties: { texto: { type: "string" } }, required: ["texto"] },
+        permission: PermissionLevel.Confirm,
+        resultTrust: "trusted",
+        describeAction: (i: { texto: string }) => `Mandar "${i.texto}"`,
+        execute: sendTool,
       },
     ],
   });
@@ -177,6 +188,40 @@ describe("VoiceSession", () => {
       expect(payTool).not.toHaveBeenCalled();
       await run(() => sign("sha256", Buffer.from("confirm:otro"), privateKey).toString("base64"));
       expect(payTool).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("confirmación por voz", () => {
+    async function start(answer: string, next: Step = say("Hecho.")) {
+      sendTool.mockClear();
+      const ctx = setup([() => message([toolUse("tu_1", "mandar", { texto: "voy en camino" })], "tool_use"), next]);
+      await ctx.session.handleMessage({ type: "hello" });
+      await ctx.session.handleMessage({ type: "text", text: "dile a Juan que voy en camino" });
+      await ctx.waitFor((m) => m.type === "confirm_request");
+      // Responde hablando (push-to-talk): no debe cancelar el turno.
+      await ctx.session.handleMessage({ type: "audio_start", sampleRate: 16000 });
+      expect(ctx.sent).not.toContainEqual({ type: "tts_stop" });
+      ctx.session.handleAudio(Buffer.from(answer));
+      await ctx.session.handleMessage({ type: "audio_end" });
+      await ctx.waitFor((m) => m.type === "turn_end");
+      return ctx;
+    }
+
+    it("'sí' aprueba", async () => {
+      await start("Sí, dale");
+      expect(sendTool).toHaveBeenCalledOnce();
+    });
+
+    it("'no' niega", async () => {
+      await start("no");
+      expect(sendTool).not.toHaveBeenCalled();
+    });
+
+    it("otra instrucción niega y abre un turno nuevo", async () => {
+      // El turno de la confirmación se cancela; el siguiente paso del guion es el turno nuevo.
+      const ctx = await start("mejor dime la hora", say("Son las cinco."));
+      await ctx.waitFor((m) => m.type === "assistant_text" && m.delta.includes("cinco"));
+      expect(sendTool).not.toHaveBeenCalled();
     });
   });
 });

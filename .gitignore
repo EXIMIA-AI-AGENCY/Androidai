@@ -18,4 +18,3 @@ local.properties
 captures/
 *.keystore
 *.jks
-!android/app/debug.keystore.README
