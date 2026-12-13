@@ -1,0 +1,36 @@
+{
+  "name": "@eximia/fold-assistant-orchestrator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Orquestador del asistente personal (Claude + voz) para el Galaxy Z Fold 8",
+  "type": "module",
+  "main": "dist/index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "ws-client": "tsx scripts/ws-client.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "@neondatabase/serverless": "^1.2.2",
+    "@simplewebauthn/server": "^14.2.0",
+    "dotenv": "^18.0.10",
+    "jose": "^6.3.1",
+    "ws": "^8.23.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
